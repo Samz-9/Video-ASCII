@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>YOUR OWN ASCII ART</title>
+<meta name="claude:search" content="ASCII Reel turns a video into animated ASCII art made of words, symbols, hearts, flowers or emoji. Choose a video, pick an entry animation and floating effects, then export it. A two-panel text-art video studio.">
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=Figtree:wght@400;600&family=JetBrains+Mono:wght@700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#2b1431;--panel:#3b1d43;--line:#5d3566;--text:#fff0f3;--soft:#d5b3cf;--rose:#ff85a8;--ink:#2b1431;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden}
+body{background:var(--bg);color:var(--text);font:400 14px/1.4 Figtree,system-ui,sans-serif}
+main{display:grid;grid-template-columns:330px minmax(0,1fr);grid-template-rows:minmax(0,1fr);gap:14px;height:100%;padding:14px}
+aside,section{min-height:0;min-width:0;display:flex;flex-direction:column;gap:12px}
+aside{background:var(--panel);border-radius:22px;padding:18px}
+h1{font:800 20px/1 Syne,sans-serif}
+h2{font:700 13px Syne,sans-serif;margin:2px 0 8px}
+button{font:600 13px Figtree,sans-serif;color:var(--text);background:transparent;border:1px solid var(--line);border-radius:10px;padding:8px 12px;cursor:pointer}
+button:hover{border-color:var(--rose)}
+button[aria-pressed=true],.primary{background:var(--rose);border-color:var(--rose);color:var(--ink)}
+button:disabled{opacity:.4;pointer-events:none}
+:focus-visible{outline:2px solid var(--text);outline-offset:2px}
+.primary{padding:11px;font-size:14px}
+nav{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.pane{flex:1;min-height:0;overflow:none;display:flex;flex-direction:column;gap:14px}
+.pane[hidden]{display:none}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.grid button{padding:8px 4px}
+textarea{width:100%;height:74px;resize:none;border:0;border-radius:10px;padding:10px;background:var(--text);color:var(--ink);font:700 13px "JetBrains Mono",monospace}
+label{display:block;color:var(--soft)}
+input[type=range]{width:100%;accent-color:var(--rose)}
+#stage{flex:1;min-height:0;position:relative;background:#140817;border-radius:22px;overflow:hidden}
+#stage.drag{outline:3px dashed var(--rose);outline-offset:-10px}
+canvas#out{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.controls{display:flex;gap:8px;align-items:center}
+.controls input{flex:1;min-width:40px}
+#time{color:var(--soft);font-variant-numeric:tabular-nums}
+#status{min-height:20px;color:var(--soft)}
+@media(max-width:760px){main{grid-template-columns:1fr;grid-template-rows:45% minmax(0,1fr);gap:8px;padding:8px}section{order:-1}aside{padding:12px;gap:8px}h1{font-size:20px}#time,#full{display:none}}
+</style>
+</head>
+<body>
+<main>
+<aside>
+<h1 style="text-align: center;">YOUR OWN ART</h1>
+<button class="primary" id="choose">Choose video</button>
+<input type="file" id="file" accept="video/*" hidden>
+<nav id="tabs"><button aria-pressed="true">Characters</button><button aria-pressed="false">Animation</button><button aria-pressed="false">Adjust</button></nav>
+<div class="pane">
+<div><h2>Draw with</h2><div class="grid" data-key="set"></div></div>
+<div><h2>Your words or emoji</h2><textarea id="words" spellcheck="false">Sammyz </textarea></div>
+<div><h2>Colour</h2><div class="grid" data-key="tone"></div></div>
+</div>
+<div class="pane" hidden>
+<div><h2>Entry animation</h2><div class="grid" data-key="entry"></div></div>
+<div><h2>Decorations (pick any)</h2><div class="grid" id="fx"></div></div>
+<div><h2>Picture motion</h2><div class="grid" data-key="motion"></div></div>
+</div>
+<div class="pane" hidden>
+<label>Detail<input type="range" id="cols" min="40" max="180" value="170"></label>
+<label>Brightness<input type="range" id="light" min="-80" max="80" value="40"></label>
+<label>Contrast<input type="range" id="punch" min="60" max="220" value="140"></label>
+<label>Decoration amount<input type="range" id="amount" min="10" max="120" value="45"></label>
+</div>
+<div id="status" role="status">Showing a demo. Choose your own video.</div>
+<button class="primary" id="save">Export video</button>
+</aside>
+<section>
+<div id="stage"><canvas id="out"></canvas></div>
+<div class="controls">
+<button id="play">Pause</button>
+<button id="replay">Replay entry</button>
+<input type="range" id="seek" min="0" max="1000" value="0" aria-label="Video position" disabled>
+<span id="time">0:00</span>
+<button id="shot">Save picture</button>
+<button id="full">Full screen</button>
+</div>
+</section>
+</main>
+<script>
+"use strict";
+const $=id=>document.getElementById(id),make=(w=1,h=1)=>Object.assign(document.createElement("canvas"),{width:w,height:h});
+const out=$("out"),o=out.getContext("2d"),art=make(),gl=art.getContext("webgl",{antialias:false});
+const atlas=make(),at=atlas.getContext("2d"),demo=make(480,270),dm=demo.getContext("2d");
+const video=document.createElement("video");video.muted=video.playsInline=video.loop=true;
+const SETS={Words:null,ASCII:" .:-=+*#%@",Hearts:"♡❥❦♥",Flowers:"✽✾❁❀✿",Stars:"·✧✦☆★",Emoji:"🌑💜🌷💗🌸🌼🤍" };
+const FX={Hearts:"♥",Petals:"✿",Sparkles:"✦",Snow:"•",Bubbles:"○"};
+const state={set:"Words",tone:"True",entry:"Decode",motion:"Still"};
+const options={set:Object.keys(SETS),tone:["True","Black & white"],entry:["None","Decode","Bloom","Rain","Vortex","Flip","Zoom"],motion:["Still","Wave","Pulse"]};
+const fxOn=new Set();
+let ready=false,paused=false,dirty=true,g,born=performance.now(),parts=[],recorder=null,pending=null,url,downloads;
+const say=m=>$("status").textContent=m;
+const source=()=>ready?video:demo;
+
+/* The picture is drawn by the graphics chip, so detail no longer slows playback. */
+const VS="attribute vec2 p;varying vec2 q;void main(){q=vec2(p.x+1.,1.-p.y)*.5;gl_Position=vec4(p,0.,1.);}";
+const FS=`precision highp float;
+varying vec2 q;uniform sampler2D vid,font;uniform vec2 grid;
+uniform float len,lines,time,prog,entry,motion,bright,punch,mono,emoji;
+float hash(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
+void main(){
+ vec3 bg=vec3(.078,.031,.09);
+ float e=entry<.5?1.:prog,ease=1.-pow(1.-e,3.),fade=1.;
+ vec2 uv=q;
+ if(entry>3.5&&entry<4.5){vec2 d=uv-.5;float a=(1.-ease)*7.*(1.-length(d));d=mat2(cos(a),sin(a),-sin(a),cos(a))*d;uv=.5+d*(1.+(1.-ease)*1.6);fade=smoothstep(0.,.3,e);}
+ if(entry>5.5){uv=.5+(uv-.5)*mix(.12,1.,ease);fade=smoothstep(0.,.25,e);}
+ if(motion>.5&&motion<1.5)uv.x+=sin(time*3.+uv.y*18.)*.008;
+ if(uv.x<0.||uv.x>=1.||uv.y<0.||uv.y>=1.){gl_FragColor=vec4(bg,1.);return;}
+ vec2 cell=floor(uv*grid),f=fract(uv*grid),c=(cell+.5)/grid;
+ vec3 rgb=texture2D(vid,c).rgb;
+ float v=clamp((dot(rgb,vec3(.299,.587,.114))-.5)*punch+.5+bright,0.,1.);
+ vec3 col=mono>.5?vec3(v):rgb*min(1.8,(.235+v*.8)/max(max(rgb.r,max(rgb.g,rgb.b)),.004));
+ float id=mod(cell.y*grid.x+cell.x,len),size=.5+v*.65,sx=1.,vis=step(.078,v),glow=0.;
+ if(e<1.){
+  if(entry<1.5){float d=.2+hash(cell)*.55+c.y*.22;vis*=step(d-.2,e);if(e<d){id=floor(hash(cell+floor(time*20.))*len);glow=.55;}}
+  else if(entry<2.5){float k=clamp((e-length(c-.5)*1.05)*4.,0.,1.),pop=sin(k*3.1416);size*=k+pop*.5;glow=pop*.7;}
+  else if(entry<3.5){float head=e*2.3-hash(vec2(cell.x,3.))*.9;vis*=step(c.y,head);glow=max(0.,1.-(head-c.y)*5.);}
+  else if(entry>4.5&&entry<5.5){float k=clamp((e*1.8-(c.x+c.y)*.5)*2.2,0.,1.);sx=abs(cos((1.-k)*4.712));vis*=step(.001,k);glow=(1.-k)*.6;}
+ } 
+ if(motion>1.5)size*=1.+.22*sin(time*4.5-length(cell-grid*.5)*.25);
+ vec2 gp=(f-.5)/vec2(size*max(sx,.05),size)+.5;
+ if(gp.x<0.||gp.x>1.||gp.y<0.||gp.y>1.)vis=0.;
+ vec4 ink=texture2D(font,(vec2(mod(id,16.),floor(id/16.))+gp)/vec2(16.,lines));
+ if(emoji>.5)col=mono>.5?vec3(dot(ink.rgb,vec3(.299,.587,.114))):ink.rgb;
+ gl_FragColor=vec4(mix(bg,mix(col,vec3(1.),glow),ink.a*vis*fade),1.);
+}`;
+const U={};let vidTex,fontTex,shown=-1;
+function texture(unit,filter){
+  const x=gl.createTexture();gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,x);
+  [[gl.TEXTURE_MIN_FILTER,filter],[gl.TEXTURE_MAG_FILTER,filter],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]].forEach(([k,v])=>gl.texParameteri(gl.TEXTURE_2D,k,v));
+  return x;
+}
+function setup(){
+  const prog=gl.createProgram();
+  [[gl.VERTEX_SHADER,VS],[gl.FRAGMENT_SHADER,FS]].forEach(([type,code])=>{const sh=gl.createShader(type);gl.shaderSource(sh,code);gl.compileShader(sh);if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))console.error(gl.getShaderInfoLog(sh));gl.attachShader(prog,sh)});
+  gl.linkProgram(prog);gl.useProgram(prog);
+  gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+  "vid,font,grid,len,lines,time,prog,entry,motion,bright,punch,mono,emoji".split(",").forEach(n=>U[n]=gl.getUniformLocation(prog,n));
+  vidTex=texture(0,gl.LINEAR);fontTex=texture(1,gl.LINEAR);
+  gl.uniform1i(U.vid,0);gl.uniform1i(U.font,1);
+}
+
+function build(){
+  if(!gl)return say("This browser has graphics acceleration turned off.");
+  const src=source(),w=src.videoWidth||src.width,h=src.videoHeight||src.height,k=1280/Math.max(w,h);
+  const words=$("words").value.replace(/\s+/g," ").trim()+" ";
+  const emoji=state.set==="Emoji"||(state.set==="Words"&&/\p{Extended_Pictographic}/u.test(words));
+  const text=state.set==="Words"?words:SETS[state.set];
+  const chars=(window.Intl?.Segmenter?[...new Intl.Segmenter().segment(text)].map(x=>x.segment):[...text]).slice(0,256);
+  const cols=Math.round(+$("cols").value*(emoji?.6:1)),tw=32,th=emoji?32:45;
+  const rows=Math.max(1,Math.round(h/w*cols*tw/th));
+  out.width=art.width=Math.round(w*k/2)*2;out.height=art.height=Math.round(h*k/2)*2;
+  atlas.width=16*tw;atlas.height=Math.ceil(chars.length/16)*th;
+  at.font=`700 ${emoji?26:38}px "JetBrains Mono",monospace`;at.textAlign="center";at.textBaseline="middle";at.fillStyle="#fff";
+  chars.forEach((c,i)=>at.fillText(c,(i%16)*tw+tw/2,(i/16|0)*th+th/2,tw));
+  gl.activeTexture(gl.TEXTURE1);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,atlas);
+  g={cols,rows,len:chars.length,lines:atlas.height/th,emoji};
+  shown=-1;dirty=true;
+}
+
+function drawDemo(now){
+  const q=now/1000,grd=dm.createLinearGradient(0,0,480,270);
+  grd.addColorStop(0,"#3a1c71");grd.addColorStop(.5,"#d76d77");grd.addColorStop(1,"#ffaf7b");
+  dm.fillStyle=grd;dm.fillRect(0,0,480,270);
+  dm.fillStyle="#fff";dm.beginPath();
+  for(let i=0;i<=100;i++){const n=i/100*6.283,r=5+.35*Math.sin(q*2),x=16*Math.sin(n)**3,y=-(13*Math.cos(n)-5*Math.cos(2*n)-2*Math.cos(3*n)-Math.cos(4*n));dm.lineTo(240+x*r,128+y*r)}
+  dm.fill();
+}
+
+function renderArt(now){
+  const stamp=ready?video.currentTime:now;
+  if(!gl||(ready&&video.readyState<2))return;
+  gl.viewport(0,0,art.width,art.height);
+  if(dirty||stamp!==shown){
+    if(!ready&&!paused)drawDemo(now);
+    gl.activeTexture(gl.TEXTURE0);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,source());
+    shown=stamp;dirty=false;
+  }
+  gl.uniform2f(U.grid,g.cols,g.rows);gl.uniform1f(U.len,g.len);gl.uniform1f(U.lines,g.lines);
+  gl.uniform1f(U.time,now/1000%1000);gl.uniform1f(U.prog,Math.min(1,Math.max(0,(now-born)/2600)));
+  gl.uniform1f(U.entry,options.entry.indexOf(state.entry));gl.uniform1f(U.motion,options.motion.indexOf(state.motion));
+  gl.uniform1f(U.bright,$("light").value/255);gl.uniform1f(U.punch,$("punch").value/100);
+  gl.uniform1f(U.mono,state.tone==="True"?0:1);gl.uniform1f(U.emoji,g.emoji?1:0);
+  gl.drawArrays(gl.TRIANGLES,0,3);
+}
+
+function decorate(dt){
+  const W=out.width,H=out.height,want=+$("amount").value,kinds=[...fxOn];
+  parts=parts.filter(p=>fxOn.has(p.k)&&p.y>-60&&p.y<H+60&&p.life>0);
+  if(kinds.length&&parts.length<want&&Math.random()<.5){
+    const k=kinds[Math.random()*kinds.length|0],up=k==="Hearts"||k==="Bubbles",tw=k==="Sparkles";
+    parts.push({k,x:Math.random()*W,y:tw?Math.random()*H:up?H+40:-40,vy:tw?0:(up?-1:1)*(50+Math.random()*90),r:14+Math.random()*26,ph:Math.random()*6,life:tw?1.6:30});
+  }
+  o.textAlign="center";o.textBaseline="middle";
+  const mono=state.tone!=="True",col={Hearts:"#ff5c8d",Petals:"#ffb3cf",Sparkles:"#ffe27a",Snow:"#fff",Bubbles:"#9fe4ff"};
+  for(const p of parts){
+    p.y+=p.vy*dt;p.ph+=dt*2;p.life-=dt;
+    o.globalAlpha=p.k==="Sparkles"?Math.max(0,Math.sin(p.life/1.6*Math.PI)):.9;
+    o.fillStyle=mono?"#fff":col[p.k];o.font=`${p.r}px serif`;
+    o.fillText(FX[p.k]+"\uFE0E",p.x+Math.sin(p.ph)*22,p.y);
+  }
+  o.globalAlpha=1;
+}
+
+let last=performance.now();
+function loop(now){
+  const dt=Math.min(.05,(now-last)/1000);last=now;
+  renderArt(now);
+  o.drawImage(art,0,0);
+  decorate(paused?0:dt);
+  if(ready&&video.duration){const c=video.currentTime;$("seek").value=c/video.duration*1000;$("time").textContent=`${c/60|0}:${String(c%60|0).padStart(2,"0")}`}
+  requestAnimationFrame(loop);
+}
+
+const replay=()=>{born=performance.now();dirty=true};
+const stale=()=>{pending=null;if(!recorder)$("save").textContent="Export video"};
+
+function load(f){
+  if(recorder)return say("Wait for the export to finish.");
+  if(!f||!f.type.startsWith("video/"))return say("That file isn’t a video. Try MP4 or WebM.");
+  stale();if(url)URL.revokeObjectURL(url);
+  ready=false;url=URL.createObjectURL(f);
+  video.onloadeddata=()=>{video.onloadeddata=null;ready=true;paused=false;$("play").textContent="Pause";$("seek").disabled=false;build();replay();video.play().catch(()=>{});say("Playing "+f.name)};
+  video.onerror=()=>say("This browser can’t play that video. Try MP4 (H.264).");
+  video.src=url;
+}
+
+async function deliver(blob,filename){
+  try{
+    if(window.claude){if(!downloads)return say("Saving isn’t available in this view.");await downloads.save({filename,data:blob})}
+    else{const l=document.createElement("a");l.href=URL.createObjectURL(blob);l.download=filename;l.click();setTimeout(()=>URL.revokeObjectURL(l.href),2000)}
+  }catch(e){say("The file wasn’t saved. Press the button to try again.")}
+}
+
+const lock=on=>document.querySelectorAll('#choose,#words,#cols,#play,#replay,#seek,[data-key=set] button,[data-key=tone] button').forEach(el=>el.disabled=on);
+
+$("save").onclick=()=>{
+  if(recorder)return recorder.stop();
+  if(pending)return deliver(pending.blob,pending.name);
+  if(!ready)return say("Choose a video first, then export.");
+  if(!window.MediaRecorder||!out.captureStream)return say("This browser can’t record video.");
+  const type=["video/mp4","video/webm;codecs=vp9","video/webm"].find(m=>MediaRecorder.isTypeSupported(m)),chunks=[];
+  lock(true);video.pause();video.loop=false;
+  video.addEventListener("seeked",()=>{
+    const stream=out.captureStream(60);
+    recorder=new MediaRecorder(stream,{mimeType:type,videoBitsPerSecond:12e6});
+    recorder.ondataavailable=e=>chunks.push(e.data);
+    recorder.onstop=()=>{
+      pending={blob:new Blob(chunks,{type}),name:"your-own-art."+(type.includes("mp4")?"mp4":"webm")};
+      recorder=null;video.loop=true;video.onended=null;stream.getTracks().forEach(x=>x.stop());lock(false);video.play();
+      $("save").textContent="Download export";say("Export ready.");
+    };
+    video.onended=()=>recorder&&recorder.stop();
+    paused=false;$("play").textContent="Pause";replay();recorder.start(250);video.play();
+    $("save").textContent="Stop export";say("Loading. Keep this tab open.");
+  },{once:true});
+  video.currentTime=0;
+};
+
+function chip(box,label,pressed,fn){
+  const b=document.createElement("button");b.textContent=label;b.setAttribute("aria-pressed",pressed);b.onclick=()=>fn(b);box.append(b);
+}
+document.querySelectorAll("[data-key]").forEach(box=>{
+  const key=box.dataset.key;
+  options[key].forEach(v=>chip(box,v,state[key]===v,b=>{
+    state[key]=v;[...box.children].forEach(c=>c.setAttribute("aria-pressed",c===b));stale();
+    if(key==="set"||key==="tone")build();
+    if(key==="entry")replay();
+    dirty=true;
+  }));
+});
+Object.keys(FX).forEach(k=>chip($("fx"),k,false,b=>{fxOn.has(k)?fxOn.delete(k):fxOn.add(k);b.setAttribute("aria-pressed",fxOn.has(k));stale()}));
+const panes=document.querySelectorAll(".pane"),tabs=[...$("tabs").children];
+tabs.forEach((b,i)=>b.onclick=()=>tabs.forEach((c,j)=>{c.setAttribute("aria-pressed",i===j);panes[j].hidden=i!==j}));
+
+$("choose").onclick=()=>$("file").click();
+$("file").onchange=e=>{if(e.target.files[0])load(e.target.files[0]);e.target.value=""};
+$("words").oninput=()=>{stale();build()};
+$("cols").oninput=()=>{stale();build()};
+["light","punch"].forEach(i=>$(i).oninput=()=>{stale();dirty=true});
+$("play").onclick=()=>{paused=!paused;if(ready)paused?video.pause():video.play();$("play").textContent=paused?"Play":"Pause"};
+$("replay").onclick=replay;
+$("seek").oninput=e=>{if(ready)video.currentTime=e.target.value/1000*video.duration};
+video.onseeked=()=>dirty=true;
+$("shot").onclick=()=>out.toBlob(b=>deliver(b,"your-own-art.png"));
+$("full").onclick=()=>document.fullscreenElement?document.exitFullscreen():$("stage").requestFullscreen?.().catch(()=>say("Full screen isn’t available here."));
+const stage=$("stage");
+stage.ondragover=e=>{e.preventDefault();stage.classList.add("drag")};
+stage.ondragleave=()=>stage.classList.remove("drag");
+stage.ondrop=e=>{e.preventDefault();stage.classList.remove("drag");load(e.dataTransfer.files[0])};
+
+if(gl)setup();build();requestAnimationFrame(loop);
+document.fonts?.load('700 20px "JetBrains Mono"').then(build).catch(()=>{});
+window.claude?.use("downloads").then(d=>downloads=d);
+</script>
+</body>
+</html>
